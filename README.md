@@ -35,10 +35,17 @@ Kho lưu trữ mã nguồn thực hành và hình ảnh minh họa cho đồ án
 ```text
 .
 ├── README.md                  # Tài liệu giới thiệu và hướng dẫn chạy dự án
-├── requirements.txt           # Danh sách thư viện Python cần cài đặt (ladybug)
+├── requirements.txt           # Thư viện Python cần cài đặt (ladybug==0.22.3)
 ├── .gitignore                 # Loại trừ môi trường ảo và tệp cơ sở dữ liệu tạm
 ├── images/                    # Sơ đồ đồ thị Campus Graph và ảnh kết quả thực thi
-└── src/                       # Mã nguồn Python thực hành (cấu trúc chuẩn của nhóm)
+│   ├── campus_graph.svg       # Sơ đồ Campus Graph (8 tòa nhà, 13 lối đi)
+│   ├── basic_queries.png      # Kết quả chạy Câu 1–3
+│   ├── shortest_path.png      # Kết quả chạy Câu 4–6
+│   ├── lo_trinh_cau4.png      # Lộ trình Câu 4 (SHORTEST)
+│   ├── lo_trinh_cau5.png      # Lộ trình Câu 5 (WSHORTEST)
+│   ├── lo_trinh_cau6.png      # Lộ trình Câu 6 (truy vấn tổng hợp)
+│   └── so_sanh_cau4_cau5.png  # So sánh lộ trình Câu 4 và Câu 5
+└── src/                       # Mã nguồn Python thực hành
     ├── 01_setup_db.py         # Khởi tạo lược đồ (NODE/REL TABLE) và nạp dữ liệu Campus Graph
     ├── 02_basic_queries.py    # Thực thi các truy vấn lọc, tổng hợp, xếp hạng (Câu 1–3)
     └── 03_shortest_path.py    # Thực thi các truy vấn đường đi ngắn nhất (Câu 4–6)
@@ -48,7 +55,7 @@ Kho lưu trữ mã nguồn thực hành và hình ảnh minh họa cho đồ án
 
 ## 4. Hướng dẫn cài đặt và chạy chương trình
 
-**Yêu cầu:** Python 3.9 trở lên.
+**Yêu cầu:** Python 3.9 trở lên (nhóm đã kiểm thử trên Python 3.14 với `ladybug` 0.22.3).
 
 ```bash
 # Bước 1: Tạo và kích hoạt môi trường ảo
@@ -59,15 +66,17 @@ source .venv/bin/activate      # macOS / Linux
 # Bước 2: Cài đặt thư viện LadybugDB
 pip install -r requirements.txt
 
-# Bước 3: Chạy lần lượt các kịch bản thực hành (sau khi hoàn thiện mã nguồn trong src/)
-python src/01_setup_db.py
+# Bước 3: Chạy lần lượt các kịch bản thực hành
+python src/01_setup_db.py          # tạo src/campus_graph.lbdb
 python src/02_basic_queries.py
 python src/03_shortest_path.py
 ```
+
+> **Lưu ý:** Nếu đã có `src/campus_graph.lbdb` từ lần chạy trước, `01_setup_db.py` sẽ dừng để tránh ghi đè. Dùng `python src/01_setup_db.py --reset` để xóa và tạo lại database.
 
 ---
 
 ## 5. Lưu ý quản lý mã nguồn
 
-- Mọi tệp cơ sở dữ liệu sinh ra trong quá trình chạy thử (`db/`, `*.lbug`) và môi trường ảo (`.venv/`) đều được loại trừ trong `.gitignore` để giữ kho lưu trữ sạch sẽ.
+- Mọi tệp cơ sở dữ liệu sinh ra trong quá trình chạy thử (`db/`, `*.lbug`, `*.lbdb`, `*.lbdb.wal`) và môi trường ảo (`.venv/`) đều được loại trừ trong `.gitignore` để giữ kho lưu trữ sạch sẽ.
 - Phân công cụ thể các thành viên và lịch sử đóng góp được quản lý qua nhánh và Pull Request trên kho lưu trữ này (nhánh `main` lưu trữ phiên bản chính thức).
