@@ -1,4 +1,4 @@
-"""Chạy ba truy vấn đường đi ngắn nhất được phân công cho TV5 (Câu 4-6)."""
+"""Chạy ba truy vấn đường đi ngắn nhất (Câu 4–6) trên Campus Graph."""
 from pathlib import Path
 
 import ladybug as lb
@@ -75,7 +75,7 @@ def in_ket_qua(conn: lb.Connection, tieu_de: str, cau_lenh: str, tham_so: dict) 
 
 
 def main() -> None:
-    """Mở database đã tạo và chạy lần lượt các truy vấn TV5."""
+    """Mở database đã tạo và chạy lần lượt các truy vấn đường đi ngắn nhất."""
     if not DUONG_DAN_DB.exists():
         raise SystemExit(
             "Chưa có campus_graph.lbdb. Hãy chạy 01_setup_db.py trước."
