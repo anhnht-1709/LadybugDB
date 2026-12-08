@@ -13,6 +13,9 @@ db/
 *.lbdb
 *.lbdb.wal
 
+# Generated benchmark data
+src/benchmark_results.csv
+
 # OS & Editor
 .DS_Store
 .vscode/

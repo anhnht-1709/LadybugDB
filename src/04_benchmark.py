@@ -1,34 +1,56 @@
-"""Benchmark shortest paths with LadybugDB and Python."""
+"""Benchmark thời gian tìm đường đi ngắn nhất giữa LadybugDB và Python thuần."""
+from __future__ import annotations
+
+import argparse
 import csv
 import heapq
 import math
+import random
 import statistics
 import time
 from collections import defaultdict
 from pathlib import Path
 
-import ladybug as lb
-
 
 THU_MUC = Path(__file__).resolve().parent
 DUONG_DAN_CSV = THU_MUC / "benchmark_results.csv"
 DUONG_DAN_BIEU_DO = THU_MUC.parent / "images" / "benchmark_comparison.svg"
+DUONG_DAN_BANG_PNG = THU_MUC.parent / "images" / "benchmark_table.png"
 QUY_MO_DO_THI = (100, 1_000, 5_000, 10_000)
+BAC_TRUNG_BINH = 6
+SEED_NGAU_NHIEN = 42
 SO_LAN_DO = 5
 
 
-def tao_do_thi_tong_hop(so_dinh: int) -> list[tuple[int, int, int]]:
-    """Tạo đồ thị vô hướng liên thông, thưa và có trọng số xác định."""
-    canh = [
-        (dinh, dinh + 1, 10 + dinh % 5)
+def tao_do_thi_tong_hop(
+    so_dinh: int,
+    bac_trung_binh: int = BAC_TRUNG_BINH,
+    seed: int = SEED_NGAU_NHIEN,
+) -> list[tuple[int, int, int]]:
+    """Tạo đồ thị vô hướng liên thông ngẫu nhiên có seed cố định.
+
+    Gồm một đường khung (0-1-...-(n-1)) đảm bảo liên thông và bổ sung các cạnh
+    ngẫu nhiên với trọng số trong [10, 100] cho đến khi đạt bậc trung bình
+    mong muốn.
+    """
+    bo_sinh = random.Random(seed)
+    tap_canh: dict[tuple[int, int], int] = {
+        (dinh, dinh + 1): bo_sinh.randint(10, 100)
         for dinh in range(so_dinh - 1)
-    ]
-    buoc_nhay = max(2, so_dinh // 10)
-    canh.extend(
-        (dinh, min(dinh + buoc_nhay, so_dinh - 1), 1)
-        for dinh in range(0, so_dinh - 1, buoc_nhay)
+    }
+    so_canh_muc_tieu = min(
+        (so_dinh * bac_trung_binh) // 2,
+        (so_dinh * (so_dinh - 1)) // 2,
     )
-    return canh
+    while len(tap_canh) < so_canh_muc_tieu:
+        u = bo_sinh.randrange(so_dinh)
+        v = bo_sinh.randrange(so_dinh)
+        if u == v:
+            continue
+        cap = (u, v) if u < v else (v, u)
+        if cap not in tap_canh:
+            tap_canh[cap] = bo_sinh.randint(10, 100)
+    return [(u, v, trong_so) for (u, v), trong_so in tap_canh.items()]
 
 
 def duong_di_ngan_nhat(
@@ -68,6 +90,8 @@ def tao_do_thi_ladybug(
     so_dinh: int, cac_canh: list[tuple[int, int, int]]
 ) -> tuple[lb.Database, lb.Connection]:
     """Tạo đồ thị benchmark trong DB bộ nhớ; thời gian nạp không tính vào đo."""
+    import ladybug as lb
+
     db = lb.Database(":memory:")
     conn = lb.Connection(db)
     conn.execute("CREATE NODE TABLE Dinh(ma STRING PRIMARY KEY)")
@@ -122,8 +146,8 @@ def truy_van_duong_di_ladybug(
 
 def tao_bieu_do(cac_dong: list[dict[str, str]]) -> None:
     """Ghi biểu đồ SVG so sánh thời gian trên trục tung logarit."""
-    chieu_rong, chieu_cao = 760, 420
-    trai, phai, tren, duoi = 95, 25, 55, 85
+    chieu_rong, chieu_cao = 760, 445
+    trai, phai, tren, duoi = 95, 25, 82, 85
     rong_vung = chieu_rong - trai - phai
     cao_vung = chieu_cao - tren - duoi
     gia_tri = [
@@ -132,7 +156,7 @@ def tao_bieu_do(cac_dong: list[dict[str, str]]) -> None:
         for cot in ("python_ms", "ladybug_ms")
     ]
     min_log = math.floor(math.log10(min(gia_tri)))
-    max_log = math.ceil(math.log10(max(gia_tri)))
+    max_log = math.ceil(math.log10(max(gia_tri) * 1.4))
     if min_log == max_log:
         max_log += 1
 
@@ -141,26 +165,43 @@ def tao_bieu_do(cac_dong: list[dict[str, str]]) -> None:
         return tren + cao_vung * (1 - phan_so)
 
     buoc_nhom = rong_vung / len(cac_dong)
-    rong_cot = min(42, buoc_nhom * 0.28)
+    rong_cot = min(44, buoc_nhom * 0.28)
     mau = {"python_ms": "#3977b8", "ladybug_ms": "#e38b35"}
-    ten = {"python_ms": "Python thuần", "ladybug_ms": "LadybugDB"}
+    ten = {"python_ms": "Python thuần (heapq)", "ladybug_ms": "LadybugDB (WSHORTEST)"}
     noi_dung = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{chieu_rong}" '
         f'height="{chieu_cao}" viewBox="0 0 {chieu_rong} {chieu_cao}">',
         '<rect width="100%" height="100%" fill="white"/>',
         '<text x="380" y="28" text-anchor="middle" font-family="Arial" '
-        'font-size="18" font-weight="bold">Thời gian tìm đường đi ngắn nhất</text>',
+        'font-size="18" font-weight="bold" fill="#172b4d">'
+        'Thời gian tìm đường đi ngắn nhất theo quy mô đồ thị</text>',
     ]
+    for index, cot in enumerate(("python_ms", "ladybug_ms")):
+        x = 205 + index * 195
+        y = 56
+        noi_dung.extend(
+            [
+                f'<rect x="{x}" y="{y - 11}" width="13" height="13" rx="2" fill="{mau[cot]}"/>',
+                f'<text x="{x + 20}" y="{y}" font-family="Arial" '
+                f'font-size="12" fill="#333333">{ten[cot]}</text>',
+            ]
+        )
+
     for mu in range(min_log, max_log + 1):
         y = y_tu_ms(10**mu)
+        nhan_truc = f"{10**mu:g} ms"
         noi_dung.extend(
             [
                 f'<line x1="{trai}" y1="{y:.1f}" x2="{chieu_rong - phai}" '
-                f'y2="{y:.1f}" stroke="#dddddd"/>',
+                f'y2="{y:.1f}" stroke="#e2e8f0"/>',
                 f'<text x="{trai - 10}" y="{y + 4:.1f}" text-anchor="end" '
-                f'font-family="Arial" font-size="12">{10**mu} ms</text>',
+                f'font-family="Arial" font-size="12" fill="#475569">{nhan_truc}</text>',
             ]
         )
+    noi_dung.append(
+        f'<line x1="{trai}" y1="{tren + cao_vung:.1f}" '
+        f'x2="{chieu_rong - phai}" y2="{tren + cao_vung:.1f}" stroke="#94a3b8"/>'
+    )
 
     for chi_so, dong in enumerate(cac_dong):
         tam_nhom = trai + buoc_nhom * (chi_so + 0.5)
@@ -169,41 +210,147 @@ def tao_bieu_do(cac_dong: list[dict[str, str]]) -> None:
             y = y_tu_ms(milliseconds)
             x = tam_nhom + lech - rong_cot / 2
             chieu_cot = rong_cot * 0.9
+            nhan_gia_tri = (
+                f"{milliseconds:.3f}" if milliseconds < 0.1 else f"{milliseconds:.2f}"
+            )
             noi_dung.extend(
                 [
                     f'<rect x="{x:.1f}" y="{y:.1f}" width="{chieu_cot:.1f}" '
                     f'height="{max(1, tren + cao_vung - y):.1f}" fill="{mau[cot]}"/>',
                     f'<text x="{x + chieu_cot / 2:.1f}" y="{y - 6:.1f}" '
-                    f'text-anchor="middle" font-family="Arial" font-size="10">'
-                    f'{milliseconds:.2f}</text>',
+                    f'text-anchor="middle" font-family="Arial" font-size="10.5" '
+                    f'fill="#1e293b">{nhan_gia_tri}</text>',
                 ]
             )
+        so_dinh_hien_thi = f'{int(dong["so_dinh"]):,}'.replace(",", ".")
         noi_dung.append(
             f'<text x="{tam_nhom:.1f}" y="{chieu_cao - 52}" text-anchor="middle" '
-            f'font-family="Arial" font-size="13">{int(dong["so_dinh"]):,}</text>'
+            f'font-family="Arial" font-size="13" fill="#1e293b">{so_dinh_hien_thi}</text>'
         )
 
     noi_dung.extend(
         [
             f'<text x="{chieu_rong / 2}" y="{chieu_cao - 18}" text-anchor="middle" '
-            'font-family="Arial" font-size="13">Số đỉnh</text>',
-            f'<text x="20" y="{chieu_cao / 2}" text-anchor="middle" '
-            'font-family="Arial" font-size="13" transform="rotate(-90 20 '
-            f'{chieu_cao / 2})">Thời gian truy vấn (thang log)</text>',
+            f'font-family="Arial" font-size="13" fill="#334155">'
+            f'Số đỉnh (đồ thị ngẫu nhiên liên thông, bậc trung bình = {BAC_TRUNG_BINH})</text>',
+            f'<text x="22" y="{tren + cao_vung / 2:.1f}" text-anchor="middle" '
+            f'font-family="Arial" font-size="13" fill="#334155" '
+            f'transform="rotate(-90 22 {tren + cao_vung / 2:.1f})">'
+            'Thời gian truy vấn (ms, thang log)</text>',
         ]
     )
-    for index, cot in enumerate(("python_ms", "ladybug_ms")):
-        x = 265 + index * 155
-        y = 52
-        noi_dung.extend(
-            [
-                f'<rect x="{x}" y="{y - 11}" width="13" height="13" fill="{mau[cot]}"/>',
-                f'<text x="{x + 20}" y="{y}" font-family="Arial" '
-                f'font-size="12">{ten[cot]}</text>',
-            ]
-        )
     noi_dung.append("</svg>")
     DUONG_DAN_BIEU_DO.write_text("\n".join(noi_dung), encoding="utf-8")
+
+
+def _tai_font(co_chu: int, in_dam: bool = False):
+    """Tải font hỗ trợ tiếng Việt có sẵn trên hệ điều hành."""
+    from PIL import ImageFont
+
+    ung_vien = (
+        [
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Tahoma Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+        ]
+        if in_dam
+        else [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Supplemental/Tahoma.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "C:/Windows/Fonts/arial.ttf",
+        ]
+    )
+    for duong_dan in ung_vien:
+        if Path(duong_dan).exists():
+            return ImageFont.truetype(duong_dan, co_chu)
+    return ImageFont.load_default()
+
+
+def tao_anh_bang(cac_dong: list[dict[str, str]]) -> bool:
+    """Xuất ảnh PNG bảng kết quả benchmark từ đúng dữ liệu vừa đo."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return False
+
+    chieu_rong, chieu_cao = 1280, 470
+    anh = Image.new("RGBA", (chieu_rong, chieu_cao), "white")
+    ve = ImageDraw.Draw(anh)
+
+    font_tieu_de = _tai_font(34, in_dam=True)
+    font_phu_de = _tai_font(19, in_dam=False)
+    font_header = _tai_font(20, in_dam=True)
+    font_o = _tai_font(20, in_dam=False)
+
+    tieu_de = "BẢNG KẾT QUẢ BENCHMARK ĐƯỜNG ĐI NGẮN NHẤT"
+    phu_de = (
+        f"Đồ thị liên thông ngẫu nhiên (bậc TB = {BAC_TRUNG_BINH}, seed = {SEED_NGAU_NHIEN}); "
+        f"trung vị sau {SO_LAN_DO} lần đo, không tính thời gian nạp"
+    )
+    ve.text((chieu_rong / 2, 46), tieu_de, fill="#16293d", font=font_tieu_de, anchor="mm")
+    ve.text((chieu_rong / 2, 95), phu_de, fill="#334155", font=font_phu_de, anchor="mm")
+
+    le_trai = 50
+    y_dau = 142
+    cao_header = 64
+    cao_dong = 56
+    do_rong_cot = [180, 180, 260, 240, 320]
+    ten_cot = [
+        "Số đỉnh",
+        "Số cạnh",
+        "Python thuần (ms)",
+        "LadybugDB (ms)",
+        "Khoảng cách ngắn nhất (m)",
+    ]
+
+    x = le_trai
+    for tieu_de_cot, rong in zip(ten_cot, do_rong_cot):
+        ve.rectangle(
+            [x, y_dau, x + rong, y_dau + cao_header],
+            fill="#1f497d",
+            outline="#d0d7de",
+            width=1,
+        )
+        ve.text(
+            (x + rong / 2, y_dau + cao_header / 2),
+            tieu_de_cot,
+            fill="white",
+            font=font_header,
+            anchor="mm",
+        )
+        x += rong
+
+    for chi_so, dong in enumerate(cac_dong):
+        y = y_dau + cao_header + chi_so * cao_dong
+        mau_nen = "#ffffff" if chi_so % 2 == 0 else "#f3f6fa"
+        cac_gia_tri = [
+            f'{int(dong["so_dinh"]):,}'.replace(",", "."),
+            f'{int(dong["so_canh"]):,}'.replace(",", "."),
+            f'{float(dong["python_ms"]):.3f}',
+            f'{float(dong["ladybug_ms"]):.3f}',
+            f'{int(dong["do_dai_duong_di_met"]):,}'.replace(",", ".") + " m",
+        ]
+        x = le_trai
+        for gia_tri, rong in zip(cac_gia_tri, do_rong_cot):
+            ve.rectangle(
+                [x, y, x + rong, y + cao_dong],
+                fill=mau_nen,
+                outline="#d0d7de",
+                width=1,
+            )
+            ve.text(
+                (x + rong / 2, y + cao_dong / 2),
+                gia_tri,
+                fill="#1e293b",
+                font=font_o,
+                anchor="mm",
+            )
+            x += rong
+
+    anh.save(DUONG_DAN_BANG_PNG)
+    return True
 
 
 def chay_benchmark() -> list[dict[str, str]]:
@@ -260,7 +407,7 @@ def chay_benchmark() -> list[dict[str, str]]:
             f"{so_dinh:>6} đỉnh | {len(cac_canh):>6} cạnh | "
             f"Python {thoi_gian_python:.3f} ms | "
             f"LadybugDB {thoi_gian_ladybug:.3f} ms | "
-            f"cùng khoảng cách {ket_qua_python[0]}"
+            f"cùng khoảng cách {ket_qua_python[0]} m"
         )
 
     with DUONG_DAN_CSV.open("w", newline="", encoding="utf-8-sig") as tep:
@@ -277,10 +424,40 @@ def chay_benchmark() -> list[dict[str, str]]:
     tao_bieu_do(cac_dong)
     print(f"\nĐã xuất bảng số liệu: {DUONG_DAN_CSV}")
     print(f"Đã xuất biểu đồ SVG: {DUONG_DAN_BIEU_DO}")
+    if tao_anh_bang(cac_dong):
+        print(f"Đã xuất ảnh bảng PNG: {DUONG_DAN_BANG_PNG}")
+    else:
+        print(
+            "Chưa cài Pillow trong môi trường hiện tại nên bỏ qua xuất PNG. "
+            "Có thể chạy `python3 src/04_benchmark.py --render-table-only` "
+            "với Python có Pillow để tạo ảnh bảng từ CSV."
+        )
     return cac_dong
 
 
 def main() -> None:
+    bo_doc = argparse.ArgumentParser(
+        description="Benchmark thời gian tìm đường đi ngắn nhất giữa LadybugDB và Python thuần."
+    )
+    bo_doc.add_argument(
+        "--render-table-only",
+        action="store_true",
+        help="chỉ đọc benchmark_results.csv để vẽ lại images/benchmark_table.png",
+    )
+    tuy_chon = bo_doc.parse_args()
+
+    if tuy_chon.render_table_only:
+        if not DUONG_DAN_CSV.exists():
+            raise SystemExit(
+                f"Chưa có tệp {DUONG_DAN_CSV}. Hãy chạy 04_benchmark.py trước."
+            )
+        with DUONG_DAN_CSV.open("r", newline="", encoding="utf-8-sig") as tep:
+            cac_dong = list(csv.DictReader(tep))
+        if not tao_anh_bang(cac_dong):
+            raise SystemExit("Cần cài đặt Pillow (PIL) để xuất benchmark_table.png.")
+        print(f"Đã xuất ảnh bảng PNG từ CSV: {DUONG_DAN_BANG_PNG}")
+        return
+
     chay_benchmark()
 
 

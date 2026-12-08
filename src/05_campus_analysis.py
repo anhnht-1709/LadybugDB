@@ -1,4 +1,6 @@
-"""Analyze building connectivity and route changes in the Campus Graph."""
+"""Phân tích bậc đỉnh, tính liên thông và mô phỏng đóng lối đi trên Campus Graph."""
+from __future__ import annotations
+
 import heapq
 import math
 from collections import defaultdict, deque
@@ -94,6 +96,64 @@ def doc_do_thi_campus(
     return cac_dinh, cac_canh
 
 
+def truy_van_bac_dinh_ladybug(
+    conn: lb.Connection,
+) -> list[tuple[str, str, int]]:
+    """Tính bậc của từng tòa nhà trực tiếp bằng truy vấn Cypher trên LadybugDB."""
+    ket_qua = conn.execute(
+        """MATCH (t:ToaNha)
+        OPTIONAL MATCH (t)-[r:LOI_DI]-(:ToaNha)
+        RETURN t.ma AS ma, t.ten AS ten, COUNT(r) AS bac
+        ORDER BY bac DESC, ma"""
+    )
+    return [(dong[0], dong[1], int(dong[2])) for dong in ket_qua]
+
+
+def truy_van_wshortest_sau_khi_dong(
+    cac_dinh: list[str],
+    cac_canh: list[tuple[str, str, int]],
+    loi_di_dong: tuple[str, str],
+    diem_dau: str,
+    diem_cuoi: str,
+) -> tuple[int, list[str]] | None:
+    """Chạy WSHORTEST trên bản sao LadybugDB :memory: sau khi loại một lối đi."""
+    db_tam = lb.Database(":memory:")
+    conn_tam = lb.Connection(db_tam)
+    try:
+        conn_tam.execute("CREATE NODE TABLE ToaNha(ma STRING PRIMARY KEY)")
+        conn_tam.execute("CREATE REL TABLE LOI_DI(FROM ToaNha TO ToaNha, met INT64)")
+        conn_tam.execute(
+            "UNWIND $danh_sach AS ma CREATE (:ToaNha {ma: ma})",
+            parameters={"danh_sach": cac_dinh},
+        )
+        canh_con_lai = [
+            {"dau": dau, "cuoi": cuoi, "met": met}
+            for dau, cuoi, met in cac_canh
+            if {dau, cuoi} != set(loi_di_dong)
+        ]
+        conn_tam.execute(
+            "UNWIND $danh_sach AS item "
+            "MATCH (a:ToaNha {ma: item.dau}), (b:ToaNha {ma: item.cuoi}) "
+            "CREATE (a)-[:LOI_DI {met: item.met}]->(b)",
+            parameters={"danh_sach": canh_con_lai},
+        )
+        ket_qua = conn_tam.execute(
+            """MATCH p = (a:ToaNha)-[:LOI_DI* WSHORTEST(met)]-(b:ToaNha)
+            WHERE a.ma = $diem_dau AND b.ma = $diem_cuoi
+            RETURN properties(nodes(p), 'ma') AS lo_trinh,
+                   list_sum(properties(rels(p), 'met')) AS tong_met""",
+            parameters={"diem_dau": diem_dau, "diem_cuoi": diem_cuoi},
+        )
+        dong = next(iter(ket_qua), None)
+        if dong is None:
+            return None
+        lo_trinh, tong_met = dong
+        return int(tong_met), list(lo_trinh)
+    finally:
+        conn_tam.close()
+        db_tam.close()
+
+
 def phan_tich_campus() -> None:
     if not DUONG_DAN_DB.exists():
         raise SystemExit(
@@ -107,19 +167,26 @@ def phan_tich_campus() -> None:
         if not cac_dinh:
             raise RuntimeError("Campus Graph không có tòa nhà nào để phân tích.")
 
-        bac = {dinh: 0 for dinh in cac_dinh}
         do_thi: dict[str, list[tuple[str, int]]] = defaultdict(list)
         for dau, cuoi, trong_so in cac_canh:
-            bac[dau] += 1
-            bac[cuoi] += 1
             do_thi[dau].append((cuoi, trong_so))
             do_thi[cuoi].append((dau, trong_so))
 
-        print("\n--- Bài toán mở rộng 1: bậc và vai trò của tòa nhà ---")
-        for dinh, so_bac in sorted(bac.items(), key=lambda item: (-item[1], item[0])):
+        bang_bac = truy_van_bac_dinh_ladybug(conn)
+        bac_lon_nhat = max(so_bac for _, _, so_bac in bang_bac)
+        bac_nho_nhat = min(so_bac for _, _, so_bac in bang_bac)
+
+        print("\n--- Bài toán mở rộng 1: bậc và vai trò của tòa nhà (truy vấn Cypher) ---")
+        for ma, ten, so_bac in bang_bac:
+            if so_bac == bac_lon_nhat:
+                vai_tro = "nút trung tâm"
+            elif so_bac == bac_nho_nhat:
+                vai_tro = "nút biên"
+            else:
+                vai_tro = "nút trung gian"
             print(
-                f"{dinh}: bậc {so_bac}, "
-                f"bậc chuẩn hóa {so_bac / max(1, len(cac_dinh) - 1):.3f}"
+                f"{ma:<3} ({ten}): bậc {so_bac}, "
+                f"bậc chuẩn hóa {so_bac / max(1, len(cac_dinh) - 1):.3f} -> {vai_tro}"
             )
 
         tp_goc = so_thanh_phan(cac_dinh, cac_canh)
@@ -142,6 +209,11 @@ def phan_tich_campus() -> None:
             "Cầu (lối đi mà khi đóng sẽ chia tách mạng): "
             f"{', '.join(f'{dau}-{cuoi}' for dau, cuoi in cau_noi) if cau_noi else 'không có'}"
         )
+        if not nut_that and not cau_noi and tp_goc == 1:
+            print(
+                "Nhận xét: Campus Graph là đồ thị 2-liên thông — đóng 1 tòa nhà "
+                "hoặc 1 lối đi bất kỳ đều không làm chia cắt khuôn viên."
+            )
 
         diem_dau, diem_cuoi = "KTX", "C"
         truy_van_campus = conn.execute(
@@ -164,6 +236,9 @@ def phan_tich_campus() -> None:
                 f"không khớp ({tong_met_goc} != {tong_python_goc})."
             )
 
+        ket_qua_ladybug_moi = truy_van_wshortest_sau_khi_dong(
+            cac_dinh, cac_canh, LOI_DI_DONG, diem_dau, diem_cuoi
+        )
         do_thi_sau_khi_dong = {
             dinh: [
                 (lang_gieng, trong_so)
@@ -173,25 +248,40 @@ def phan_tich_campus() -> None:
             for dinh, ke in do_thi.items()
         }
         try:
-            tong_met_moi, lo_trinh_moi = duong_di_ngan_nhat(
+            tong_python_moi, _ = duong_di_ngan_nhat(
                 do_thi_sau_khi_dong, diem_dau, diem_cuoi
             )
         except ValueError:
-            tong_met_moi, lo_trinh_moi = None, []
+            tong_python_moi = None
 
-        print("\n--- Bài toán mở rộng 3: mô phỏng đóng lối đi CT-TV ---")
+        if (ket_qua_ladybug_moi is None) != (tong_python_moi is None) or (
+            ket_qua_ladybug_moi is not None
+            and ket_qua_ladybug_moi[0] != tong_python_moi
+        ):
+            raise RuntimeError(
+                "Kết quả sau khi đóng lối đi giữa LadybugDB và Python không khớp."
+            )
+
+        print(
+            f"\n--- Bài toán mở rộng 3: mô phỏng đóng lối đi "
+            f"{LOI_DI_DONG[0]}-{LOI_DI_DONG[1]} (LadybugDB WSHORTEST) ---"
+        )
         print(
             f"Trước khi đóng: {' -> '.join(lo_trinh_goc)} "
             f"({tong_met_goc} m)"
         )
-        if tong_met_moi is None:
+        if ket_qua_ladybug_moi is None:
             print("Sau khi đóng: không còn đường đi.")
         else:
+            tong_met_moi, lo_trinh_moi = ket_qua_ladybug_moi
             print(
                 f"Sau khi đóng: {' -> '.join(lo_trinh_moi)} "
                 f"({tong_met_moi} m; tăng {tong_met_moi - int(tong_met_goc)} m)"
             )
-        print("Mô phỏng chỉ loại lối đi khỏi bản sao trong bộ nhớ; database gốc không đổi.")
+        print(
+            "Mô phỏng thực hiện trên bản sao LadybugDB :memory: (đối chiếu khớp với "
+            "Dijkstra Python); database gốc không đổi."
+        )
     finally:
         conn.close()
         db.close()
