@@ -5,6 +5,21 @@ from pathlib import Path
 
 import ladybug as lb
 
+try:
+    from graph_utils import (
+        doc_do_thi_campus_nx,
+        hien_thi_figure,
+        khoi_tao_matplotlib,
+        ve_panel_campus,
+    )
+except ImportError:
+    from src.graph_utils import (
+        doc_do_thi_campus_nx,
+        hien_thi_figure,
+        khoi_tao_matplotlib,
+        ve_panel_campus,
+    )
+
 
 THU_MUC = Path(__file__).resolve().parent
 DUONG_DAN_DB = THU_MUC / "campus_graph.lbdb"
@@ -144,6 +159,103 @@ def nap_du_lieu(conn: lb.Connection) -> None:
         )
 
 
+def hien_thi_so_do_setup(conn: lb.Connection) -> None:
+    """Đọc lại số lượng bảng và mạng lưới Campus Graph từ DB rồi vẽ trực tiếp bằng NetworkX."""
+    import networkx as nx
+
+    plt = khoi_tao_matplotlib()
+    do_thi = doc_do_thi_campus_nx(conn)
+
+    so_sv = int(next(iter(conn.execute("MATCH (s:SinhVien) RETURN COUNT(s)")))[0])
+    so_mh = int(next(iter(conn.execute("MATCH (m:MonHoc) RETURN COUNT(m)")))[0])
+    so_tn = int(next(iter(conn.execute("MATCH (t:ToaNha) RETURN COUNT(t)")))[0])
+    so_hoc = int(next(iter(conn.execute("MATCH ()-[r:HOC]->() RETURN COUNT(r)")))[0])
+    so_ht = int(next(iter(conn.execute("MATCH ()-[r:HOC_TAI]->() RETURN COUNT(r)")))[0])
+    so_ld = int(next(iter(conn.execute("MATCH ()-[r:LOI_DI]->() RETURN COUNT(r)")))[0])
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.8), facecolor="#f8fafc")
+    ax1.set_facecolor("#f8fafc")
+
+    # Panel trái: Lược đồ Structured Property Graph dựng từ thống kê thực tế trong DB
+    luoc_do = nx.DiGraph()
+    luoc_do.add_nodes_from(["SinhVien", "MonHoc", "ToaNha"])
+    luoc_do.add_edges_from([("SinhVien", "MonHoc"), ("MonHoc", "ToaNha")])
+    pos_ld = {"SinhVien": (1.0, 3.0), "MonHoc": (4.5, 3.0), "ToaNha": (8.0, 3.0)}
+
+    nx.draw_networkx_nodes(
+        luoc_do,
+        pos_ld,
+        ax=ax1,
+        node_size=5200,
+        node_color=["#dbeafe", "#d1fae5", "#ffedd5"],
+        edgecolors=["#2563eb", "#059669", "#ea580c"],
+        linewidths=2.6,
+    )
+    nx.draw_networkx_edges(
+        luoc_do,
+        pos_ld,
+        ax=ax1,
+        edge_color="#334155",
+        width=2.6,
+        arrows=True,
+        arrowstyle="-|>",
+        arrowsize=22,
+        min_source_margin=44,
+        min_target_margin=44,
+    )
+    nhan_nut = {
+        "SinhVien": f"SinhVien\n({so_sv} nút)",
+        "MonHoc": f"MonHoc\n({so_mh} nút)",
+        "ToaNha": f"ToaNha\n({so_tn} nút)",
+    }
+    nx.draw_networkx_labels(
+        luoc_do, pos_ld, labels=nhan_nut, ax=ax1, font_size=9.5, font_weight="bold", font_color="#0f172a"
+    )
+    ax1.text(2.75, 3.38, f"HOC (diem)\n{so_hoc} cạnh", ha="center", va="bottom", fontsize=9, fontweight="bold", color="#1e293b")
+    ax1.text(6.25, 3.38, f"HOC_TAI (phong)\n{so_ht} cạnh", ha="center", va="bottom", fontsize=9, fontweight="bold", color="#1e293b")
+
+    # Vòng tự nối LOI_DI trên ToaNha
+    ax1.annotate(
+        "",
+        xy=(8.45, 3.55),
+        xytext=(7.55, 3.55),
+        arrowprops={"arrowstyle": "-|>", "color": "#ea580c", "lw": 2.6, "connectionstyle": "arc3,rad=-1.35"},
+    )
+    ax1.text(8.0, 4.75, f"LOI_DI (met)\n{so_ld} lối đi 2 chiều", ha="center", va="bottom", fontsize=9, fontweight="bold", color="#c2410c")
+    ax1.text(
+        4.5,
+        1.45,
+        f"Dữ liệu đã đọc lại từ LadybugDB: {so_sv + so_mh + so_tn} đỉnh · {so_hoc + so_ht + so_ld} quan hệ",
+        ha="center",
+        va="center",
+        fontsize=9.3,
+        color="#334155",
+        bbox={"boxstyle": "round,pad=0.45", "fc": "#ffffff", "ec": "#cbd5e1"},
+    )
+    ax1.set_title("Lược đồ Campus Graph (đọc từ LadybugDB)", fontsize=12.5, fontweight="bold", color="#0f172a", pad=12)
+    ax1.set_xlim(-0.4, 9.6)
+    ax1.set_ylim(0.6, 5.5)
+    ax1.axis("off")
+
+    # Panel phải: Mạng lưới 8 tòa nhà và 13 lối đi đọc từ DB
+    ve_panel_campus(
+        ax2,
+        do_thi,
+        tieu_de=f"Mạng lưới lối đi bộ ({so_tn} tòa nhà · {so_ld} lối đi)",
+        chu_thich_duoi="Đọc trực tiếp bảng ToaNha và LOI_DI từ src/campus_graph.lbdb",
+    )
+
+    fig.suptitle(
+        "Kết quả khởi tạo cơ sở dữ liệu Campus Graph trên LadybugDB",
+        fontsize=14.5,
+        fontweight="bold",
+        color="#0f172a",
+        y=0.98,
+    )
+    fig.tight_layout(rect=(0.01, 0.03, 0.99, 0.93))
+    hien_thi_figure(fig)
+
+
 def main() -> None:
     """Tạo mới database; chỉ xóa database cũ khi người dùng truyền --reset."""
     bo_doc = argparse.ArgumentParser(
@@ -153,6 +265,11 @@ def main() -> None:
         "--reset",
         action="store_true",
         help="xóa database Campus Graph cũ trước khi tạo lại",
+    )
+    bo_doc.add_argument(
+        "--no-show",
+        action="store_true",
+        help="không tự động mở sơ đồ sau khi tạo database",
     )
     tuy_chon = bo_doc.parse_args()
 
@@ -173,6 +290,7 @@ def main() -> None:
         nap_du_lieu(conn)
         print(f"Đã tạo database Campus Graph tại: {DUONG_DAN_DB}")
         print("Đã nạp 8 tòa nhà, 4 môn học, 6 sinh viên và 13 lối đi.")
+        hien_thi_so_do_setup(conn)
     finally:
         conn.close()
         db.close()

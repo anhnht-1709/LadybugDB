@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="660" viewBox="0 0 960 660">
+  <defs>
+    <marker id="arrowDown" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#486581"/>
+    </marker>
+    <marker id="arrowRight" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#2870a8"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="660" fill="#f8fafc"/>
+
+  <!-- Tầng 1: Ứng dụng & Giao diện truy vấn -->
+  <rect x="50" y="28" width="860" height="162" rx="14" fill="#fff0d9" stroke="#d9822b" stroke-width="2.5"/>
+  <text x="480" y="62" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#102a43">TẦNG ỨNG DỤNG &amp; GIAO DIỆN TRUY VẤN</text>
+  <rect x="82" y="80" width="796" height="88" rx="10" fill="#ffffff" stroke="#d9822b" stroke-width="1.5"/>
+  <text x="480" y="116" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" font-weight="700" fill="#102a43">Python API (nhúng trực tiếp trong tiến trình – in-process)</text>
+  <text x="480" y="146" text-anchor="middle" font-family="Arial,sans-serif" font-size="15.5" fill="#334e68">Truy vấn Cypher có tham số: MATCH, SHORTEST, ALL SHORTEST, WSHORTEST</text>
+
+  <!-- Mũi tên hai chiều Tầng 1 <-> Tầng 2 -->
+  <line x1="462" y1="194" x2="462" y2="236" stroke="#486581" stroke-width="2.5" marker-end="url(#arrowDown)"/>
+  <line x1="498" y1="240" x2="498" y2="198" stroke="#486581" stroke-width="2.5" marker-end="url(#arrowDown)"/>
+
+  <!-- Tầng 2: Xử lý truy vấn -->
+  <rect x="50" y="244" width="860" height="172" rx="14" fill="#d9eafd" stroke="#2870a8" stroke-width="2.5"/>
+  <text x="480" y="278" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#102a43">TẦNG XỬ LÝ TRUY VẤN (QUERY PROCESSOR)</text>
+
+  <rect x="82" y="296" width="368" height="96" rx="10" fill="#ffffff" stroke="#2870a8" stroke-width="1.5"/>
+  <text x="266" y="335" text-anchor="middle" font-family="Arial,sans-serif" font-size="16.5" font-weight="700" fill="#102a43">Bộ phân tích &amp; lập kế hoạch</text>
+  <text x="266" y="363" text-anchor="middle" font-family="Arial,sans-serif" font-size="14.5" fill="#334e68">(Parser, Binder &amp; Query Planner)</text>
+
+  <line x1="454" y1="344" x2="502" y2="344" stroke="#2870a8" stroke-width="2.5" marker-end="url(#arrowRight)"/>
+
+  <rect x="510" y="296" width="368" height="96" rx="10" fill="#ffffff" stroke="#2870a8" stroke-width="1.5"/>
+  <text x="694" y="328" text-anchor="middle" font-family="Arial,sans-serif" font-size="16.5" font-weight="700" fill="#102a43">Bộ thực thi theo lô &amp; theo nhóm</text>
+  <text x="694" y="353" text-anchor="middle" font-family="Arial,sans-serif" font-size="14.5" fill="#334e68">(Vectorized / Factorized Engine)</text>
+  <text x="694" y="376" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#486581">và toán tử duyệt đường đi ngắn nhất</text>
+
+  <!-- Mũi tên hai chiều Tầng 2 <-> Tầng 3 -->
+  <line x1="462" y1="420" x2="462" y2="462" stroke="#486581" stroke-width="2.5" marker-end="url(#arrowDown)"/>
+  <line x1="498" y1="466" x2="498" y2="424" stroke="#486581" stroke-width="2.5" marker-end="url(#arrowDown)"/>
+
+  <!-- Tầng 3: Lưu trữ có cấu trúc -->
+  <rect x="50" y="470" width="860" height="162" rx="14" fill="#e3f5ec" stroke="#26845b" stroke-width="2.5"/>
+  <text x="480" y="504" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#102a43">TẦNG LƯU TRỮ CÓ CẤU TRÚC (STRUCTURED STORAGE)</text>
+
+  <rect x="82" y="522" width="382" height="88" rx="10" fill="#ffffff" stroke="#26845b" stroke-width="1.5"/>
+  <text x="273" y="558" text-anchor="middle" font-family="Arial,sans-serif" font-size="16.5" font-weight="700" fill="#102a43">Bảng đỉnh (NODE TABLE)</text>
+  <text x="273" y="586" text-anchor="middle" font-family="Arial,sans-serif" font-size="14.5" fill="#334e68">Lưu trữ hướng cột (Columnar Storage)</text>
+
+  <rect x="496" y="522" width="382" height="88" rx="10" fill="#ffffff" stroke="#26845b" stroke-width="1.5"/>
+  <text x="687" y="558" text-anchor="middle" font-family="Arial,sans-serif" font-size="16.5" font-weight="700" fill="#102a43">Bảng quan hệ (REL TABLE)</text>
+  <text x="687" y="586" text-anchor="middle" font-family="Arial,sans-serif" font-size="14.5" fill="#334e68">Danh sách kề nén CSR (chiều thuận &amp; ngược)</text>
+</svg>

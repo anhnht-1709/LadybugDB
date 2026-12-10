@@ -1,50 +1,34 @@
 """Phân tích bậc đỉnh, tính liên thông và mô phỏng đóng lối đi trên Campus Graph."""
 from __future__ import annotations
 
-import heapq
-import math
 from collections import defaultdict, deque
 from pathlib import Path
 
 import ladybug as lb
 
+try:
+    from graph_utils import (
+        doc_do_thi_campus_nx,
+        duong_di_ngan_nhat,
+        hien_thi_figure,
+        khoi_tao_matplotlib,
+        ve_panel_campus,
+        ve_panel_dong_loi_di,
+    )
+except ImportError:
+    from src.graph_utils import (
+        doc_do_thi_campus_nx,
+        duong_di_ngan_nhat,
+        hien_thi_figure,
+        khoi_tao_matplotlib,
+        ve_panel_campus,
+        ve_panel_dong_loi_di,
+    )
+
 
 THU_MUC = Path(__file__).resolve().parent
 DUONG_DAN_DB = THU_MUC / "campus_graph.lbdb"
 LOI_DI_DONG = ("CT", "TV")
-
-
-def duong_di_ngan_nhat(
-    do_thi: dict[str, list[tuple[str, int]]],
-    diem_dau: str,
-    diem_cuoi: str,
-) -> tuple[int, list[str]]:
-    """Dijkstra dùng heapq; trả về tổng trọng số và danh sách đỉnh."""
-    khoang_cach = {diem_dau: 0}
-    truoc: dict[str, str] = {}
-    hang_doi = [(0, diem_dau)]
-
-    while hang_doi:
-        khoang_cach_hien_tai, dinh = heapq.heappop(hang_doi)
-        if khoang_cach_hien_tai != khoang_cach[dinh]:
-            continue
-        if dinh == diem_cuoi:
-            break
-        for lang_gieng, trong_so in do_thi.get(dinh, []):
-            khoang_cach_moi = khoang_cach_hien_tai + trong_so
-            if khoang_cach_moi < khoang_cach.get(lang_gieng, math.inf):
-                khoang_cach[lang_gieng] = khoang_cach_moi
-                truoc[lang_gieng] = dinh
-                heapq.heappush(hang_doi, (khoang_cach_moi, lang_gieng))
-
-    if diem_cuoi not in khoang_cach:
-        raise ValueError(f"Không tìm thấy đường đi từ {diem_dau} đến {diem_cuoi}.")
-
-    lo_trinh = [diem_cuoi]
-    while lo_trinh[-1] != diem_dau:
-        lo_trinh.append(truoc[lo_trinh[-1]])
-    lo_trinh.reverse()
-    return khoang_cach[diem_cuoi], lo_trinh
 
 
 def so_thanh_phan(
@@ -109,49 +93,75 @@ def truy_van_bac_dinh_ladybug(
     return [(dong[0], dong[1], int(dong[2])) for dong in ket_qua]
 
 
+def kiem_tra_dinh_ly_bat_tay(conn: lb.Connection) -> tuple[int, int]:
+    """Kiểm chứng định lý bắt tay (tổng bậc = 2 * |E|) trực tiếp bằng Cypher."""
+    tong_bac = int(
+        next(
+            iter(
+                conn.execute(
+                    """MATCH (t:ToaNha)
+                    OPTIONAL MATCH (t)-[r:LOI_DI]-(:ToaNha)
+                    WITH t.ma AS ma, COUNT(r) AS bac
+                    RETURN SUM(bac) AS tong_bac"""
+                )
+            )
+        )[0]
+    )
+    so_canh = int(
+        next(
+            iter(
+                conn.execute(
+                    "MATCH (:ToaNha)-[r:LOI_DI]->(:ToaNha) RETURN COUNT(r)"
+                )
+            )
+        )[0]
+    )
+    if tong_bac != 2 * so_canh:
+        raise RuntimeError(
+            f"Vi phạm định lý bắt tay: tổng bậc = {tong_bac}, 2*|E| = {2 * so_canh}."
+        )
+    return tong_bac, so_canh
+
+
 def truy_van_wshortest_sau_khi_dong(
-    cac_dinh: list[str],
-    cac_canh: list[tuple[str, str, int]],
+    conn: lb.Connection,
     loi_di_dong: tuple[str, str],
     diem_dau: str,
     diem_cuoi: str,
 ) -> tuple[int, list[str]] | None:
-    """Chạy WSHORTEST trên bản sao LadybugDB :memory: sau khi loại một lối đi."""
-    db_tam = lb.Database(":memory:")
-    conn_tam = lb.Connection(db_tam)
-    try:
-        conn_tam.execute("CREATE NODE TABLE ToaNha(ma STRING PRIMARY KEY)")
-        conn_tam.execute("CREATE REL TABLE LOI_DI(FROM ToaNha TO ToaNha, met INT64)")
-        conn_tam.execute(
-            "UNWIND $danh_sach AS ma CREATE (:ToaNha {ma: ma})",
-            parameters={"danh_sach": cac_dinh},
-        )
-        canh_con_lai = [
-            {"dau": dau, "cuoi": cuoi, "met": met}
-            for dau, cuoi, met in cac_canh
-            if {dau, cuoi} != set(loi_di_dong)
-        ]
-        conn_tam.execute(
-            "UNWIND $danh_sach AS item "
-            "MATCH (a:ToaNha {ma: item.dau}), (b:ToaNha {ma: item.cuoi}) "
-            "CREATE (a)-[:LOI_DI {met: item.met}]->(b)",
-            parameters={"danh_sach": canh_con_lai},
-        )
-        ket_qua = conn_tam.execute(
-            """MATCH p = (a:ToaNha)-[:LOI_DI* WSHORTEST(met)]-(b:ToaNha)
-            WHERE a.ma = $diem_dau AND b.ma = $diem_cuoi
-            RETURN properties(nodes(p), 'ma') AS lo_trinh,
-                   list_sum(properties(rels(p), 'met')) AS tong_met""",
-            parameters={"diem_dau": diem_dau, "diem_cuoi": diem_cuoi},
-        )
-        dong = next(iter(ket_qua), None)
-        if dong is None:
-            return None
-        lo_trinh, tong_met = dong
-        return int(tong_met), list(lo_trinh)
-    finally:
-        conn_tam.close()
-        db_tam.close()
+    """Chạy WSHORTEST với bộ lọc đệ quy Cypher loại đúng cạnh bị đóng (không sửa DB)."""
+    dong_canh = next(
+        iter(
+            conn.execute(
+                """MATCH (a:ToaNha)-[r:LOI_DI]-(b:ToaNha)
+                WHERE a.ma = $dau AND b.ma = $cuoi
+                RETURN offset(id(r))""",
+                parameters={"dau": loi_di_dong[0], "cuoi": loi_di_dong[1]},
+            )
+        ),
+        None,
+    )
+    if dong_canh is None:
+        raise ValueError(f"Không tìm thấy lối đi {loi_di_dong[0]}-{loi_di_dong[1]}.")
+    offset_dong = int(dong_canh[0])
+
+    ket_qua = conn.execute(
+        """MATCH p = (a:ToaNha)-[:LOI_DI* WSHORTEST(met)
+            (r, n | WHERE offset(id(r)) <> $offset_dong)]-(b:ToaNha)
+        WHERE a.ma = $diem_dau AND b.ma = $diem_cuoi
+        RETURN properties(nodes(p), 'ma') AS lo_trinh,
+               list_sum(properties(rels(p), 'met')) AS tong_met""",
+        parameters={
+            "offset_dong": offset_dong,
+            "diem_dau": diem_dau,
+            "diem_cuoi": diem_cuoi,
+        },
+    )
+    dong = next(iter(ket_qua), None)
+    if dong is None:
+        return None
+    lo_trinh, tong_met = dong
+    return int(tong_met), list(lo_trinh)
 
 
 def phan_tich_campus() -> None:
@@ -189,6 +199,12 @@ def phan_tich_campus() -> None:
                 f"bậc chuẩn hóa {so_bac / max(1, len(cac_dinh) - 1):.3f} -> {vai_tro}"
             )
 
+        tong_bac, so_canh = kiem_tra_dinh_ly_bat_tay(conn)
+        print(
+            f"Kiểm chứng định lý bắt tay (Cypher): tổng bậc = {tong_bac} "
+            f"= 2 x {so_canh} cạnh."
+        )
+
         tp_goc = so_thanh_phan(cac_dinh, cac_canh)
         nut_that = [
             dinh
@@ -202,7 +218,7 @@ def phan_tich_campus() -> None:
                 cac_dinh, cac_canh, bo_canh=(dau, cuoi)
             ) > tp_goc
         ]
-        print("\n--- Bài toán mở rộng 2: điểm nghẽn kết nối ---")
+        print("\n--- Bài toán mở rộng 2: điểm nghẽn kết nối (BFS kiểm tra trên Python) ---")
         print(f"Số thành phần liên thông ban đầu: {tp_goc}")
         print(f"Đỉnh khớp: {', '.join(nut_that) if nut_that else 'không có'}")
         print(
@@ -237,7 +253,7 @@ def phan_tich_campus() -> None:
             )
 
         ket_qua_ladybug_moi = truy_van_wshortest_sau_khi_dong(
-            cac_dinh, cac_canh, LOI_DI_DONG, diem_dau, diem_cuoi
+            conn, LOI_DI_DONG, diem_dau, diem_cuoi
         )
         do_thi_sau_khi_dong = {
             dinh: [
@@ -264,7 +280,7 @@ def phan_tich_campus() -> None:
 
         print(
             f"\n--- Bài toán mở rộng 3: mô phỏng đóng lối đi "
-            f"{LOI_DI_DONG[0]}-{LOI_DI_DONG[1]} (LadybugDB WSHORTEST) ---"
+            f"{LOI_DI_DONG[0]}-{LOI_DI_DONG[1]} (lọc đệ quy Cypher WSHORTEST) ---"
         )
         print(
             f"Trước khi đóng: {' -> '.join(lo_trinh_goc)} "
@@ -274,14 +290,51 @@ def phan_tich_campus() -> None:
             print("Sau khi đóng: không còn đường đi.")
         else:
             tong_met_moi, lo_trinh_moi = ket_qua_ladybug_moi
+            tang_met = tong_met_moi - int(tong_met_goc)
+            tang_phan_tram = (tang_met / int(tong_met_goc)) * 100
             print(
                 f"Sau khi đóng: {' -> '.join(lo_trinh_moi)} "
-                f"({tong_met_moi} m; tăng {tong_met_moi - int(tong_met_goc)} m)"
+                f"({tong_met_moi} m; tăng {tang_met} m, +{tang_phan_tram:.1f}%)"
             )
         print(
-            "Mô phỏng thực hiện trên bản sao LadybugDB :memory: (đối chiếu khớp với "
-            "Dijkstra Python); database gốc không đổi."
+            "Mô phỏng lọc trực tiếp bằng Cypher trên database mở chỉ đọc "
+            "(đối chiếu khớp với Dijkstra Python); dữ liệu gốc không đổi."
         )
+
+        # Vẽ trực tiếp 2 sơ đồ NetworkX từ kết quả phân tích trên LadybugDB
+        plt = khoi_tao_matplotlib()
+        do_thi_nx = doc_do_thi_campus_nx(conn)
+        bac_dict = {ma: bac for ma, _, bac in bang_bac}
+
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.8), facecolor="#f8fafc")
+        ve_panel_campus(
+            ax1,
+            do_thi_nx,
+            tieu_de="Bậc đỉnh, vai trò tòa nhà & tính 2-liên thông (Cypher)",
+            bac_dinh=bac_dict,
+            chu_thich_duoi=(
+                f"Định lý bắt tay: tổng bậc = {tong_bac} = 2 × {so_canh} cạnh · "
+                f"Đỉnh khớp: {len(nut_that)} · Cầu: {len(cau_noi)} (2-liên thông)"
+            ),
+        )
+        ve_panel_dong_loi_di(
+            ax2,
+            do_thi_nx,
+            loi_di_dong=LOI_DI_DONG,
+            lo_trinh_goc=list(lo_trinh_goc),
+            tong_goc=int(tong_met_goc),
+            lo_trinh_moi=ket_qua_ladybug_moi[1] if ket_qua_ladybug_moi else None,
+            tong_moi=ket_qua_ladybug_moi[0] if ket_qua_ladybug_moi else None,
+        )
+        fig.suptitle(
+            "Kết quả phân tích mở rộng Campus Graph trên LadybugDB",
+            fontsize=13.5,
+            fontweight="bold",
+            color="#0f172a",
+            y=0.98,
+        )
+        fig.tight_layout(rect=(0.01, 0.08, 0.99, 0.92), w_pad=1.6)
+        hien_thi_figure(fig)
     finally:
         conn.close()
         db.close()

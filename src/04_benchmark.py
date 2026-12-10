@@ -3,13 +3,21 @@ from __future__ import annotations
 
 import argparse
 import csv
-import heapq
 import math
 import random
 import statistics
 import time
 from collections import defaultdict
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import ladybug as lb
+
+try:
+    from graph_utils import duong_di_ngan_nhat, hien_thi_figure, khoi_tao_matplotlib
+except ImportError:
+    from src.graph_utils import duong_di_ngan_nhat, hien_thi_figure, khoi_tao_matplotlib
 
 
 THU_MUC = Path(__file__).resolve().parent
@@ -19,7 +27,8 @@ DUONG_DAN_BANG_PNG = THU_MUC.parent / "images" / "benchmark_table.png"
 QUY_MO_DO_THI = (100, 1_000, 5_000, 10_000)
 BAC_TRUNG_BINH = 6
 SEED_NGAU_NHIEN = 42
-SO_LAN_DO = 5
+SO_CAP_DO = 20
+SO_LAN_DO_OVERHEAD = 20
 
 
 def tao_do_thi_tong_hop(
@@ -53,37 +62,28 @@ def tao_do_thi_tong_hop(
     return [(u, v, trong_so) for (u, v), trong_so in tap_canh.items()]
 
 
-def duong_di_ngan_nhat(
-    do_thi: dict[int, list[tuple[int, int]]],
-    diem_dau: int,
-    diem_cuoi: int,
-) -> tuple[int, list[int]]:
-    """Dijkstra dùng heapq; trả về tổng trọng số và danh sách đỉnh."""
-    khoang_cach = {diem_dau: 0}
-    truoc: dict[int, int] = {}
-    hang_doi = [(0, diem_dau)]
-
-    while hang_doi:
-        khoang_cach_hien_tai, dinh = heapq.heappop(hang_doi)
-        if khoang_cach_hien_tai != khoang_cach[dinh]:
+def sinh_cap_dinh(
+    so_dinh: int,
+    so_cap: int = SO_CAP_DO,
+    seed: int = SEED_NGAU_NHIEN,
+) -> list[tuple[int, int]]:
+    """Sinh danh sách cặp đỉnh (nguồn, đích) phân biệt, cố định theo seed."""
+    bo_sinh = random.Random(seed + so_dinh)
+    cac_cap: list[tuple[int, int]] = []
+    da_chon: set[tuple[int, int]] = set()
+    while len(cac_cap) < so_cap:
+        u = bo_sinh.randrange(so_dinh)
+        v = bo_sinh.randrange(so_dinh)
+        if u == v or (u, v) in da_chon:
             continue
-        if dinh == diem_cuoi:
-            break
-        for lang_gieng, trong_so in do_thi.get(dinh, []):
-            khoang_cach_moi = khoang_cach_hien_tai + trong_so
-            if khoang_cach_moi < khoang_cach.get(lang_gieng, math.inf):
-                khoang_cach[lang_gieng] = khoang_cach_moi
-                truoc[lang_gieng] = dinh
-                heapq.heappush(hang_doi, (khoang_cach_moi, lang_gieng))
+        da_chon.add((u, v))
+        cac_cap.append((u, v))
+    return cac_cap
 
-    if diem_cuoi not in khoang_cach:
-        raise ValueError(f"Không tìm thấy đường đi từ {diem_dau} đến {diem_cuoi}.")
 
-    lo_trinh = [diem_cuoi]
-    while lo_trinh[-1] != diem_dau:
-        lo_trinh.append(truoc[lo_trinh[-1]])
-    lo_trinh.reverse()
-    return khoang_cach[diem_cuoi], lo_trinh
+def do_chi_phi_co_dinh(conn, so_lan: int = SO_LAN_DO_OVERHEAD) -> float:
+    """Đo trung vị chi phí cố định (ms) của bộ máy truy vấn bằng `RETURN 1`."""
+    return do_thoi_gian_trung_vi(lambda: next(iter(conn.execute("RETURN 1"))), so_lan)
 
 
 def tao_do_thi_ladybug(
@@ -231,8 +231,8 @@ def tao_bieu_do(cac_dong: list[dict[str, str]]) -> None:
     noi_dung.extend(
         [
             f'<text x="{chieu_rong / 2}" y="{chieu_cao - 18}" text-anchor="middle" '
-            f'font-family="Arial" font-size="13" fill="#334155">'
-            f'Số đỉnh (đồ thị ngẫu nhiên liên thông, bậc trung bình = {BAC_TRUNG_BINH})</text>',
+            f'font-family="Arial" font-size="12.5" fill="#334155">'
+            f'Số đỉnh (bậc TB = {BAC_TRUNG_BINH}, trung vị trên {SO_CAP_DO} cặp đỉnh ngẫu nhiên)</text>',
             f'<text x="22" y="{tren + cao_vung / 2:.1f}" text-anchor="middle" '
             f'font-family="Arial" font-size="13" fill="#334155" '
             f'transform="rotate(-90 22 {tren + cao_vung / 2:.1f})">'
@@ -284,10 +284,15 @@ def tao_anh_bang(cac_dong: list[dict[str, str]]) -> bool:
     font_header = _tai_font(20, in_dam=True)
     font_o = _tai_font(20, in_dam=False)
 
+    overhead_hien_thi = (
+        f"; overhead RETURN 1 ≈ {float(cac_dong[0]['overhead_ms']):.3f} ms"
+        if cac_dong and "overhead_ms" in cac_dong[0]
+        else ""
+    )
     tieu_de = "BẢNG KẾT QUẢ BENCHMARK ĐƯỜNG ĐI NGẮN NHẤT"
     phu_de = (
         f"Đồ thị liên thông ngẫu nhiên (bậc TB = {BAC_TRUNG_BINH}, seed = {SEED_NGAU_NHIEN}); "
-        f"trung vị sau {SO_LAN_DO} lần đo, không tính thời gian nạp"
+        f"trung vị trên {SO_CAP_DO} cặp đỉnh{overhead_hien_thi}"
     )
     ve.text((chieu_rong / 2, 46), tieu_de, fill="#16293d", font=font_tieu_de, anchor="mm")
     ve.text((chieu_rong / 2, 95), phu_de, fill="#334155", font=font_phu_de, anchor="mm")
@@ -302,7 +307,7 @@ def tao_anh_bang(cac_dong: list[dict[str, str]]) -> bool:
         "Số cạnh",
         "Python thuần (ms)",
         "LadybugDB (ms)",
-        "Khoảng cách ngắn nhất (m)",
+        "Tỷ lệ (Ladybug / Python)",
     ]
 
     x = le_trai
@@ -330,7 +335,7 @@ def tao_anh_bang(cac_dong: list[dict[str, str]]) -> bool:
             f'{int(dong["so_canh"]):,}'.replace(",", "."),
             f'{float(dong["python_ms"]):.3f}',
             f'{float(dong["ladybug_ms"]):.3f}',
-            f'{int(dong["do_dai_duong_di_met"]):,}'.replace(",", ".") + " m",
+            f'{float(dong["ty_le_cham_hon"]):.2f}x',
         ]
         x = le_trai
         for gia_tri, rong in zip(cac_gia_tri, do_rong_cot):
@@ -353,8 +358,10 @@ def tao_anh_bang(cac_dong: list[dict[str, str]]) -> bool:
     return True
 
 
-def chay_benchmark() -> list[dict[str, str]]:
+def chay_benchmark(luu_tep: bool = False) -> list[dict[str, str]]:
     cac_dong = []
+    overhead_ms: float | None = None
+
     for so_dinh in QUY_MO_DO_THI:
         cac_canh = tao_do_thi_tong_hop(so_dinh)
         do_thi_python: dict[int, list[tuple[int, int]]] = defaultdict(list)
@@ -362,77 +369,179 @@ def chay_benchmark() -> list[dict[str, str]]:
             do_thi_python[dau].append((cuoi, trong_so))
             do_thi_python[cuoi].append((dau, trong_so))
 
+        cac_cap = sinh_cap_dinh(so_dinh, SO_CAP_DO, SEED_NGAU_NHIEN)
         db, conn = tao_do_thi_ladybug(so_dinh, cac_canh)
         try:
-            diem_dau, diem_cuoi = 0, so_dinh - 1
-            ket_qua_python = duong_di_ngan_nhat(
-                do_thi_python, diem_dau, diem_cuoi
-            )
-            ket_qua_ladybug = truy_van_duong_di_ladybug(
-                conn, diem_dau, diem_cuoi
-            )
-            if ket_qua_python[0] != ket_qua_ladybug[0]:
-                raise RuntimeError(
-                    f"Kết quả không khớp với đồ thị {so_dinh} đỉnh: "
-                    f"Python={ket_qua_python[0]}, "
-                    f"LadybugDB={ket_qua_ladybug[0]}."
+            if overhead_ms is None:
+                overhead_ms = do_chi_phi_co_dinh(conn)
+                print(
+                    f"Chi phí cố định bộ máy truy vấn LadybugDB (`RETURN 1`, "
+                    f"trung vị {SO_LAN_DO_OVERHEAD} lần): {overhead_ms:.3f} ms\n"
                 )
 
-            thoi_gian_python = do_thoi_gian_trung_vi(
-                lambda: duong_di_ngan_nhat(
+            # Làm nóng trên cặp đầu tiên trước khi đo chính thức
+            u_warm, v_warm = cac_cap[0]
+            duong_di_ngan_nhat(do_thi_python, u_warm, v_warm)
+            truy_van_duong_di_ladybug(conn, u_warm, v_warm)
+
+            thoi_gian_cac_cap_py: list[float] = []
+            thoi_gian_cac_cap_lb: list[float] = []
+            for diem_dau, diem_cuoi in cac_cap:
+                bat_dau = time.perf_counter()
+                ket_qua_python = duong_di_ngan_nhat(
                     do_thi_python, diem_dau, diem_cuoi
-                ),
-                SO_LAN_DO,
-            )
-            thoi_gian_ladybug = do_thoi_gian_trung_vi(
-                lambda: truy_van_duong_di_ladybug(
+                )
+                thoi_gian_cac_cap_py.append((time.perf_counter() - bat_dau) * 1000)
+
+                bat_dau = time.perf_counter()
+                ket_qua_ladybug = truy_van_duong_di_ladybug(
                     conn, diem_dau, diem_cuoi
-                ),
-                SO_LAN_DO,
-            )
+                )
+                thoi_gian_cac_cap_lb.append((time.perf_counter() - bat_dau) * 1000)
+
+                if ket_qua_python[0] != ket_qua_ladybug[0]:
+                    raise RuntimeError(
+                        f"Kết quả không khớp với đồ thị {so_dinh} đỉnh "
+                        f"({diem_dau} -> {diem_cuoi}): "
+                        f"Python={ket_qua_python[0]}, "
+                        f"LadybugDB={ket_qua_ladybug[0]}."
+                    )
+
+            thoi_gian_python = statistics.median(thoi_gian_cac_cap_py)
+            thoi_gian_ladybug = statistics.median(thoi_gian_cac_cap_lb)
         finally:
             conn.close()
             db.close()
 
+        ty_le = thoi_gian_ladybug / thoi_gian_python
         cac_dong.append(
             {
                 "so_dinh": str(so_dinh),
                 "so_canh": str(len(cac_canh)),
+                "so_cap": str(len(cac_cap)),
                 "python_ms": f"{thoi_gian_python:.6f}",
                 "ladybug_ms": f"{thoi_gian_ladybug:.6f}",
-                "do_dai_duong_di_met": str(ket_qua_python[0]),
+                "ty_le_cham_hon": f"{ty_le:.4f}",
+                "overhead_ms": f"{overhead_ms:.6f}",
             }
         )
         print(
             f"{so_dinh:>6} đỉnh | {len(cac_canh):>6} cạnh | "
             f"Python {thoi_gian_python:.3f} ms | "
             f"LadybugDB {thoi_gian_ladybug:.3f} ms | "
-            f"cùng khoảng cách {ket_qua_python[0]} m"
+            f"tỷ lệ {ty_le:.2f}x (khớp {len(cac_cap)}/{len(cac_cap)} cặp)"
         )
 
-    with DUONG_DAN_CSV.open("w", newline="", encoding="utf-8-sig") as tep:
-        truong = [
-            "so_dinh",
-            "so_canh",
-            "python_ms",
-            "ladybug_ms",
-            "do_dai_duong_di_met",
-        ]
-        ghi = csv.DictWriter(tep, fieldnames=truong)
-        ghi.writeheader()
-        ghi.writerows(cac_dong)
-    tao_bieu_do(cac_dong)
-    print(f"\nĐã xuất bảng số liệu: {DUONG_DAN_CSV}")
-    print(f"Đã xuất biểu đồ SVG: {DUONG_DAN_BIEU_DO}")
-    if tao_anh_bang(cac_dong):
-        print(f"Đã xuất ảnh bảng PNG: {DUONG_DAN_BANG_PNG}")
-    else:
-        print(
-            "Chưa cài Pillow trong môi trường hiện tại nên bỏ qua xuất PNG. "
-            "Có thể chạy `python3 src/04_benchmark.py --render-table-only` "
-            "với Python có Pillow để tạo ảnh bảng từ CSV."
-        )
+    if luu_tep:
+        with DUONG_DAN_CSV.open("w", newline="", encoding="utf-8-sig") as tep:
+            truong = [
+                "so_dinh",
+                "so_canh",
+                "so_cap",
+                "python_ms",
+                "ladybug_ms",
+                "ty_le_cham_hon",
+                "overhead_ms",
+            ]
+            ghi = csv.DictWriter(tep, fieldnames=truong)
+            ghi.writeheader()
+            ghi.writerows(cac_dong)
+        tao_bieu_do(cac_dong)
+        print(f"\nĐã xuất bảng số liệu: {DUONG_DAN_CSV}")
+        print(f"Đã xuất biểu đồ SVG: {DUONG_DAN_BIEU_DO}")
+        if tao_anh_bang(cac_dong):
+            print(f"Đã xuất ảnh bảng PNG: {DUONG_DAN_BANG_PNG}")
     return cac_dong
+
+
+def hien_thi_bieu_do_benchmark(cac_dong: list[dict[str, str]]) -> None:
+    """Vẽ trực tiếp biểu đồ thang logarit và bảng số liệu benchmark bằng Matplotlib."""
+    import numpy as np
+
+    plt = khoi_tao_matplotlib()
+
+    nhan = [f"{int(d['so_dinh']):,}".replace(",", ".") for d in cac_dong]
+    py_ms = [float(d["python_ms"]) for d in cac_dong]
+    lb_ms = [float(d["ladybug_ms"]) for d in cac_dong]
+    overhead = float(cac_dong[0]["overhead_ms"])
+
+    x = np.arange(len(nhan))
+    w = 0.34
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16.0, 6.4), facecolor="#f8fafc")
+    ax1.set_facecolor("#ffffff")
+    ax2.set_facecolor("#f8fafc")
+
+    bars_py = ax1.bar(x - w / 2, py_ms, width=w, color="#2563eb", label="Python thuần (heapq)")
+    bars_lb = ax1.bar(x + w / 2, lb_ms, width=w, color="#ea580c", label="LadybugDB (WSHORTEST)")
+    ax1.set_yscale("log")
+    ax1.set_ylim(0.01, max(lb_ms) * 4.5)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(nhan, fontsize=10)
+    ax1.set_xlabel("Số đỉnh (bậc TB = 6, trung vị 20 cặp ngẫu nhiên)", fontsize=9.8, color="#334155")
+    ax1.set_ylabel("Thời gian truy vấn (ms, thang log)", fontsize=9.8, color="#334155")
+    ax1.set_title("Biểu đồ so sánh thời gian tìm đường đi ngắn nhất", fontsize=12, fontweight="bold", color="#0f172a", pad=10)
+    ax1.grid(axis="y", which="major", linestyle=":", alpha=0.55)
+    ax1.legend(loc="upper left", fontsize=9.2)
+    for spine in ("top", "right"):
+        ax1.spines[spine].set_visible(False)
+
+    for b, val in zip(bars_py, py_ms):
+        ax1.text(b.get_x() + b.get_width() / 2, val * 1.15, f"{val:.3f}" if val < 0.1 else f"{val:.2f}", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color="#1e3a8a")
+    for b, val in zip(bars_lb, lb_ms):
+        ax1.text(b.get_x() + b.get_width() / 2, val * 1.15, f"{val:.2f}", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color="#9a3412")
+
+    ax2.axis("off")
+    ax2.set_title("Bảng số liệu đo trực tiếp trên máy hiện tại", fontsize=12, fontweight="bold", color="#0f172a", pad=10)
+    du_lieu_bang = [
+        [
+            f"{int(d['so_dinh']):,}".replace(",", "."),
+            f"{int(d['so_canh']):,}".replace(",", "."),
+            f"{float(d['python_ms']):.3f}",
+            f"{float(d['ladybug_ms']):.3f}",
+            f"{float(d['ty_le_cham_hon']):.2f}x",
+        ]
+        for d in cac_dong
+    ]
+    tbl = ax2.table(
+        cellText=du_lieu_bang,
+        colLabels=["Số đỉnh", "Số cạnh", "Python (ms)", "LadybugDB (ms)", "Tỷ lệ"],
+        loc="center",
+        bbox=[0.02, 0.28, 0.96, 0.56],
+        cellLoc="center",
+    )
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(9.8)
+    for (r, _), cell in tbl.get_celld().items():
+        cell.set_edgecolor("#cbd5e1")
+        if r == 0:
+            cell.set_facecolor("#dbeafe")
+            cell.set_text_props(weight="bold", color="#1e3a8a")
+        else:
+            cell.set_facecolor("#ffffff" if r % 2 == 1 else "#f1f5f9")
+
+    ax2.text(
+        0.5,
+        0.14,
+        f"Chi phí cố định bộ máy truy vấn (`RETURN 1`, trung vị {SO_LAN_DO_OVERHEAD} lần): {overhead:.3f} ms\n"
+        f"Đối chiếu chéo: khớp 100% ({SO_CAP_DO}/{SO_CAP_DO} cặp) ở cả 4 quy mô đồ thị.",
+        ha="center",
+        va="center",
+        fontsize=9.3,
+        color="#334155",
+        transform=ax2.transAxes,
+        bbox={"boxstyle": "round,pad=0.45", "fc": "#ffffff", "ec": "#cbd5e1"},
+    )
+
+    fig.suptitle(
+        "Kết quả Benchmark hiệu năng: Python thuần (Dijkstra heapq) vs LadybugDB (WSHORTEST)",
+        fontsize=14,
+        fontweight="bold",
+        color="#0f172a",
+        y=0.98,
+    )
+    fig.tight_layout(rect=(0.01, 0.03, 0.99, 0.93))
+    hien_thi_figure(fig)
 
 
 def main() -> None:
@@ -440,25 +549,19 @@ def main() -> None:
         description="Benchmark thời gian tìm đường đi ngắn nhất giữa LadybugDB và Python thuần."
     )
     bo_doc.add_argument(
-        "--render-table-only",
+        "--save",
         action="store_true",
-        help="chỉ đọc benchmark_results.csv để vẽ lại images/benchmark_table.png",
+        help="lưu thêm tệp CSV, SVG và PNG vào thư mục dự án (mặc định chỉ hiển thị đáp án)",
+    )
+    bo_doc.add_argument(
+        "--no-show",
+        action="store_true",
+        help="không mở cửa sổ biểu đồ kết quả sau khi chạy",
     )
     tuy_chon = bo_doc.parse_args()
 
-    if tuy_chon.render_table_only:
-        if not DUONG_DAN_CSV.exists():
-            raise SystemExit(
-                f"Chưa có tệp {DUONG_DAN_CSV}. Hãy chạy 04_benchmark.py trước."
-            )
-        with DUONG_DAN_CSV.open("r", newline="", encoding="utf-8-sig") as tep:
-            cac_dong = list(csv.DictReader(tep))
-        if not tao_anh_bang(cac_dong):
-            raise SystemExit("Cần cài đặt Pillow (PIL) để xuất benchmark_table.png.")
-        print(f"Đã xuất ảnh bảng PNG từ CSV: {DUONG_DAN_BANG_PNG}")
-        return
-
-    chay_benchmark()
+    cac_dong = chay_benchmark(luu_tep=tuy_chon.save)
+    hien_thi_bieu_do_benchmark(cac_dong)
 
 
 if __name__ == "__main__":

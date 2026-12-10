@@ -1,1 +1,4 @@
 ladybug==0.22.3
+pillow>=11.0.0
+networkx>=3.0
+matplotlib>=3.8
