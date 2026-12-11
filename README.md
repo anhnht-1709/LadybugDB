@@ -7,8 +7,8 @@ Kho lưu trữ mã nguồn thực hành và hình ảnh minh họa cho đồ án
 | Họ và tên | MSSV | Phụ trách chính |
 | :--- | :--- | :--- |
 | Nguyễn Hoàng Trâm Anh | 31251025969 | Nhóm trưởng; Mở đầu, Kết luận; Tổng hợp báo cáo; Kiểm thử; Phân tích Chương 3 |
-| Lê Thiên Đức | 31251022337 | Lý thuyết đồ thị; Mô hình dữ liệu LadybugDB; Giải tay BFS, Dijkstra; Slide thuyết trình |
-| Nguyễn Đăng Hoàng Ân | 31251026831 | Kiến trúc hệ thống LadybugDB; Ngôn ngữ Cypher; Đối chiếu SQL |
+| Lê Thiên Đức | 31251022337 | Lý thuyết đồ thị; Mô hình dữ liệu LadybugDB; Giải tay BFS, Dijkstra |
+| Nguyễn Đăng Hoàng Ân | 31251026831 | Kiến trúc hệ thống LadybugDB; Ngôn ngữ Cypher; Đối chiếu SQL; Slide thuyết trình |
 | Nguyễn Hoàng Dự | 31251026684 | Cài đặt Python; Khởi tạo Campus Graph (`01_setup_db.py`); Truy vấn cơ bản (`02_basic_queries.py`) |
 | Đinh Vinh Danh | 31251027589 | Truy vấn đường đi ngắn nhất (`03_shortest_path.py`); Benchmark (`04_benchmark.py`); Phân tích mở rộng (`05_campus_analysis.py`) |
 
@@ -90,9 +90,7 @@ SV01 | Nguyễn Văn An | Lý thuyết đồ thị | B | B201 | KTX -> CT -> B |
 │   ├── lo_trinh_cau6.png      # Lộ trình Câu 6 (truy vấn tổng hợp)
 │   ├── so_sanh_cau4_cau5.png  # So sánh lộ trình Câu 4 và Câu 5 (Hình 2.3)
 │   ├── ket_qua_shortest_wshortest.png # Sơ đồ đáp án SHORTEST & WSHORTEST từ LadybugDB
-│   ├── benchmark_comparison.png # Biểu đồ so sánh thời gian benchmark (Hình 3.1)
-│   ├── benchmark_comparison.svg # Bản vector biểu đồ benchmark
-│   └── benchmark_table.png    # Bảng số liệu benchmark (đồng bộ với biểu đồ)
+│   └── benchmark_comparison.png # Biểu đồ so sánh thời gian benchmark (Hình 3.1)
 ├── src/                       # Mã nguồn Python thực hành
 │   ├── graph_utils.py         # Hàm BFS, Dijkstra (heapq) và vẽ sơ đồ NetworkX/Matplotlib dùng chung
 │   ├── 01_setup_db.py         # Khởi tạo lược đồ (NODE/REL TABLE), nạp dữ liệu và hiển thị Campus Graph
